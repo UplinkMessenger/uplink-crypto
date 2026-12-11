@@ -26,11 +26,13 @@ enum Seen {
 ///
 /// The rule has two halves, and neither holds without the other:
 ///
-/// - an envelope made (by its sender's clock, [Envelope.at]) more than [oldest] ago or more than [ahead] from now is
-///   not taken at all;
-/// - every envelope taken is remembered for [oldest] and a day after it came.
+/// - every envelope taken is remembered for 40 days after it came;
+/// - what could still be opened after that is not taken at all. A forward-secret packet can't be: the prekey it was
+///   sealed to is deleted after 38 days. A packet sealed the old way opens for ever, so its envelope is held to its
+///   date: made (by its sender's clock, [Envelope.at]) more than [oldest] ago or more than [ahead] from now, it is
+///   not taken.
 ///
-/// So anything young enough to be taken that came before is still remembered. [oldest] is the relay's longest hold
+/// So anything that can still be opened and came before is still remembered. [oldest] is the relay's longest hold
 /// (30 days) and a day: what a relay kept for a closed phone still arrives in time.
 ///
 /// Kept by the day it came, a file a day ([name]_day), so only today's is written as envelopes come, and a day's is
@@ -52,7 +54,8 @@ class SeenEnvelopes {
   static const name = 'seen_env';
 
   static const _day = 24 * 60 * 60 * 1000;
-  static const _keptDays = 32;
+  // Longer than [oldest], and longer than forward secrecy keeps a prekey (ForwardSecrecy.keepFor, 38 days).
+  static const _keptDays = 40;
 
   final Map<int, Set<String>> _days = {};
   final Set<int> _changed = {};
@@ -90,10 +93,14 @@ class SeenEnvelopes {
 
   /// Whether the envelope named [name] (who it is from and its id) and made at [at] (ms, its sender's clock) is new;
   /// one that is, is remembered from now.
-  Seen take(String name, int at) {
+  ///
+  /// [aged] false leaves its age out of it: for a forward-secret packet, whose age is already bounded by the prekey it
+  /// was sealed to (kept 38 days, less than envelopes are remembered here), and whose envelope may rightly be dated long
+  /// ago (a copy of an old message for a new device, something written while offline and sent at last).
+  Seen take(String name, int at, {bool aged = true}) {
     final now = _now().millisecondsSinceEpoch;
-    if (now - at > oldest.inMilliseconds) return Seen.tooOld;
-    if (at - now > ahead.inMilliseconds) return Seen.tooNew;
+    if (aged && now - at > oldest.inMilliseconds) return Seen.tooOld;
+    if (aged && at - now > ahead.inMilliseconds) return Seen.tooNew;
     final tag = _tag(name);
     for (final d in _days.values) {
       if (d.contains(tag)) return Seen.before;

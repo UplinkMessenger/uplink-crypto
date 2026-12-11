@@ -207,7 +207,9 @@ void main() {
       s = await open();
       expect(s.take('a:1', at), Seen.before);
       await s.flush();
-      now = now.add(const Duration(days: 4));
+      expect(s.take('c:1', at - const Duration(days: 400).inMilliseconds, aged: false), Seen.fresh, reason: 'forward secret: its date is not held against it');
+      expect(s.take('c:1', at - const Duration(days: 400).inMilliseconds, aged: false), Seen.before);
+      now = now.add(const Duration(days: 11));
       s = await open();
       expect(s.had('a:1'), isFalse);
       expect(s.take('a:1', at), Seen.tooOld);
