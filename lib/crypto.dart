@@ -143,6 +143,35 @@ class NetCrypto {
     }
   }
 
+  // What a packet sealed for one direction is bound to, and what its key is made with.
+  static final Uint8List _aad2 = Uint8List.fromList(utf8.encode('ghost-net-v2'));
+  static final Uint8List _dir2 = Uint8List.fromList(utf8.encode('ghost-net dir v2'));
+
+  /// The key [from] seals for [to] with (ids, 32 hex digits each), made from the pair's [key]: one for each direction.
+  /// [seal]'s key is the same at both ends and nothing in what it seals says which end sealed it, so a relay could
+  /// hand a sender their own packet back as the other's (audit 2026-12-11, M1). Under this key what one end seals
+  /// only the other opens.
+  static Uint8List directedKey(List<int> key, {required String from, required String to}) => hmac(key, [..._dir2, ...unhex(from), ...unhex(to), 1]);
+
+  /// [clear] sealed by [from] for [to] under the pair's [key]: [seal]'s layout, under [directedKey] and bound to both
+  /// names. Travels as a [Packet] flagged directed.
+  static Uint8List sealFrom(List<int> key, List<int> clear, {required String from, required String to}) {
+    if (from == to) throw ArgumentError('a direction has two ends');
+    final nonce = randomBytes(12);
+    return Uint8List.fromList([...nonce, ...FastGcm(directedKey(key, from: from, to: to)).seal(nonce, Uint8List.fromList([..._aad2, ...unhex(from), ...unhex(to)]), Uint8List.fromList(clear))]);
+  }
+
+  /// What [from] sealed for [to] with [sealFrom], or null: changed, cut short, under another key, or sealed the other
+  /// way (this end's own, come back).
+  static Uint8List? openFrom(List<int> key, List<int> sealed, {required String from, required String to}) {
+    if (sealed.length < 12 + 16 || from == to) return null;
+    try {
+      return FastGcm(directedKey(key, from: from, to: to)).open(Uint8List.fromList(sealed.sublist(0, 12)), Uint8List.fromList([..._aad2, ...unhex(from), ...unhex(to)]), Uint8List.fromList(sealed.sublist(12)));
+    } catch (_) {
+      return null;
+    }
+  }
+
   /// [n] as 32 bytes, big-endian.
   static Uint8List _fixed(BigInt n) => unhex(n.toRadixString(16).padLeft(64, '0'));
 
