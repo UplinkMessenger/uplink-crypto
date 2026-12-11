@@ -382,6 +382,9 @@ class ForwardSecrecy {
       return false;
     }
     if (had != null && had.made >= b.made) return false;
+    // A prekey that is no point on the curve is not taken: sealing to it would throw, and with it every packet to
+    // that account (audit 2026-12-11, L2). Checked here, once for each new prekey, not each time one is said again.
+    if (!NetCrypto.isPoint(b.key)) return false;
     devices[b.device] = b;
     while (devices.length > mostDevices) {
       devices.remove(devices.values.reduce((x, y) => y.made < x.made ? y : x).device);
@@ -727,6 +730,7 @@ class ForwardSecrecy {
     await _plain.write(peersName, '');
     await _plain.write(seenName, '');
     await _plain.write(oldName, '');
+    await _plain.write(passedName, '');
   }
 }
 
