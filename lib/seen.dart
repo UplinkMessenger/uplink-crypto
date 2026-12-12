@@ -65,19 +65,27 @@ class SeenEnvelopes {
 
   bool get loaded => _loaded;
 
-  /// Reads what is kept. Envelopes taken before this are held in memory and written with the rest after.
-  Future<void> load() async {
+  Future<void>? _loading;
+
+  /// Reads what is kept. Envelopes taken before this are held in memory and written with the rest after. Asked for
+  /// again while it reads, it is the same reading: whoever must not go on before the list is there waits for it
+  /// ([loaded]).
+  Future<void> load() => _loading ??= _load();
+
+  Future<void> _load() async {
     if (_loaded) return;
     final today = _now().millisecondsSinceEpoch ~/ _day;
     try {
       final days = jsonDecode(await _store.read(name) ?? '[]') as List;
       for (final d in days.whereType<int>()) {
-        // A day ahead of today is kept, as far ahead as days are kept behind: a start with the clock set back (a dead
-        // clock battery, a wrong date typed in) must not empty the most recent days, whose envelopes could then be
-        // handed over again once the clock was right (second audit, 2026-12-12, N2). They are dropped as any day is,
-        // forty days after their own date.
-        if (today - d > _keptDays || d - today > _keptDays) {
-          // Past, or of a day that can't be: its file is emptied, and the list of days written again without it.
+        // A day ahead of today is kept, however far: a start with the clock set back (a wrong date typed in, a dead
+        // clock battery's 1970) must not empty the days since, whose envelopes could then be handed over again once
+        // the clock was right (second audit, 2026-12-12, N2). Such a day is dropped as any is, forty days after its
+        // own date: one written while the clock was far ahead stays until then, a few bytes that do no harm. A clock
+        // set far ahead can't be told from an app not opened for as long, and still drops what is
+        // then past.
+        if (today - d > _keptDays) {
+          // Past: its file is emptied, and the list of days written again without it.
           await _store.write('${name}_$d', '');
           _stale = true;
           continue;

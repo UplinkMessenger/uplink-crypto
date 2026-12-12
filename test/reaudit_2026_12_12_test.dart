@@ -114,7 +114,7 @@ void main() {
       expect(first.take('bob:1', t.millisecondsSinceEpoch), Seen.fresh);
       await first.flush();
       final right = t;
-      for (final back in const [2, 3, 30]) {
+      for (final back in const [2, 3, 30, 90, 20800]) {
         t = right.subtract(Duration(days: back));
         final wrong = await started();
         expect(wrong.had('bob:1'), isTrue, reason: 'known with the clock $back days back');
@@ -123,30 +123,19 @@ void main() {
         t = right;
         final again = await started();
         expect(again.take('bob:1', t.millisecondsSinceEpoch), Seen.before, reason: 'and after it, with the clock right');
-        expect(again.had('bob:back$back'), isTrue);
+        // What was taken that day is under that day: kept while it is within the forty.
+        expect(again.had('bob:back$back'), back <= 40);
       }
     });
 
-    test('a day further ahead than days are kept is still dropped, and a day is dropped forty days after its own date', () async {
+    test('a day kept from ahead is dropped forty days after its own date, and the list is read once however often asked', () async {
       var t = DateTime.utc(2026, 12, 12, 12);
       final store = MemoryFsStore();
       final s = SeenEnvelopes(store: store, now: () => t);
-      await s.load();
-      s.take('bob:1', t.millisecondsSinceEpoch);
+      await Future.wait([s.load(), s.load()]);
+      s.take('bob:2', t.millisecondsSinceEpoch);
       await s.flush();
       final right = t;
-      // A start 41 days back: the day is one that can't be, as before.
-      t = right.subtract(const Duration(days: 41));
-      final far = SeenEnvelopes(store: store, now: () => t);
-      await far.load();
-      expect(far.had('bob:1'), isFalse);
-      await far.flush();
-      // And kept from ahead, a day goes when it is forty days past.
-      t = right;
-      final b = SeenEnvelopes(store: store, now: () => t);
-      await b.load();
-      b.take('bob:2', t.millisecondsSinceEpoch);
-      await b.flush();
       t = right.subtract(const Duration(days: 5));
       final c = SeenEnvelopes(store: store, now: () => t);
       await c.load();
